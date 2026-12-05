@@ -1,0 +1,393 @@
+/* Simple 43 — a 43 folders tickler file.
+ * 31 day folders + 12 month folders, stored in localStorage.
+ * No dependencies.
+ */
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'simple43.v1';
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'];
+
+  var view = document.getElementById('view');
+  var folderTemplate = document.getElementById('folder-template');
+  var noteTemplate = document.getElementById('note-template');
+
+  /* ---------- Storage ---------- */
+
+  // Shape: { days: { "1": [note, ...], ... "31": [...] },
+  //          months: { "1": [...], ... "12": [...] } }
+  // note:  { id, text, created, updated }
+  function emptyData() {
+    var data = { days: {}, months: {} };
+    for (var d = 1; d <= 31; d++) data.days[d] = [];
+    for (var m = 1; m <= 12; m++) data.months[m] = [];
+    return data;
+  }
+
+  function load() {
+    var data = emptyData();
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved && typeof saved === 'object') {
+        ['days', 'months'].forEach(function (kind) {
+          var src = saved[kind] || {};
+          Object.keys(data[kind]).forEach(function (n) {
+            if (Array.isArray(src[n])) data[kind][n] = src[n];
+          });
+        });
+      }
+    } catch (e) {
+      console.warn('Could not read saved notes', e);
+    }
+    return data;
+  }
+
+  var data = load();
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) {
+      alert('Could not save notes: ' + e.message);
+    }
+  }
+
+  function makeId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  /* ---------- Folder helpers ---------- */
+
+  // A folder reference is { kind: 'days' | 'months', n: Number }.
+  function folderNotes(ref) {
+    return data[ref.kind][ref.n];
+  }
+
+  function folderLabel(ref) {
+    return ref.kind === 'days' ? 'Day ' + ref.n : MONTHS[ref.n - 1];
+  }
+
+  function folderHref(ref) {
+    return '#/' + (ref.kind === 'days' ? 'day' : 'month') + '/' + ref.n;
+  }
+
+  function daysInMonth(year, monthIndex) {
+    return new Date(year, monthIndex + 1, 0).getDate();
+  }
+
+  function addNote(ref, text) {
+    var now = Date.now();
+    folderNotes(ref).push({ id: makeId(), text: text, created: now, updated: now });
+    save();
+  }
+
+  function updateNote(ref, id, text) {
+    var note = folderNotes(ref).find(function (n) { return n.id === id; });
+    if (!note) return;
+    note.text = text;
+    note.updated = Date.now();
+    save();
+  }
+
+  function removeNote(ref, id) {
+    var notes = folderNotes(ref);
+    var i = notes.findIndex(function (n) { return n.id === id; });
+    if (i === -1) return null;
+    var removed = notes.splice(i, 1)[0];
+    save();
+    return removed;
+  }
+
+  function moveNote(from, to, id) {
+    var note = removeNote(from, id);
+    if (!note) return;
+    note.updated = Date.now();
+    folderNotes(to).push(note);
+    save();
+  }
+
+  /* ---------- Rendering ---------- */
+
+  function buildMoveSelect(select, current) {
+    var placeholder = new Option('Move to…', '');
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    select.add(placeholder);
+
+    var days = document.createElement('optgroup');
+    days.label = 'Days';
+    for (var d = 1; d <= 31; d++) {
+      var dayOpt = new Option('Day ' + d, 'days:' + d);
+      if (current.kind === 'days' && current.n === d) dayOpt.disabled = true;
+      days.appendChild(dayOpt);
+    }
+    var months = document.createElement('optgroup');
+    months.label = 'Months';
+    for (var m = 1; m <= 12; m++) {
+      var monthOpt = new Option(MONTHS[m - 1], 'months:' + m);
+      if (current.kind === 'months' && current.n === m) monthOpt.disabled = true;
+      months.appendChild(monthOpt);
+    }
+    select.appendChild(days);
+    select.appendChild(months);
+  }
+
+  function renderNote(ref, note, rerender) {
+    var li = noteTemplate.content.firstElementChild.cloneNode(true);
+    var textEl = li.querySelector('.note-text');
+    var select = li.querySelector('select');
+    var del = li.querySelector('.delete');
+
+    textEl.textContent = note.text;
+
+    textEl.addEventListener('input', function () {
+      updateNote(ref, note.id, textEl.innerText);
+    });
+    textEl.addEventListener('blur', function () {
+      // Clearing a note's text deletes it.
+      if (!textEl.innerText.trim()) {
+        removeNote(ref, note.id);
+        rerender();
+      }
+    });
+
+    buildMoveSelect(select, ref);
+    select.addEventListener('change', function () {
+      var parts = select.value.split(':');
+      moveNote(ref, { kind: parts[0], n: Number(parts[1]) }, note.id);
+      rerender();
+    });
+
+    del.addEventListener('click', function () {
+      if (confirm('Delete this note?')) {
+        removeNote(ref, note.id);
+        rerender();
+      }
+    });
+
+    return li;
+  }
+
+  function renderFolder(ref, title, rerender) {
+    var section = folderTemplate.content.firstElementChild.cloneNode(true);
+    var notes = folderNotes(ref);
+    var list = section.querySelector('.notes');
+    var form = section.querySelector('.add-note');
+    var textarea = form.querySelector('textarea');
+    var formId = 'new-' + ref.kind + '-' + ref.n;
+
+    section.querySelector('.folder-title').textContent = title || folderLabel(ref);
+    section.querySelector('.folder-count').textContent =
+      notes.length === 1 ? '1 note' : notes.length + ' notes';
+
+    textarea.id = formId;
+    form.querySelector('label').htmlFor = formId;
+
+    notes.forEach(function (note) {
+      list.appendChild(renderNote(ref, note, rerender));
+    });
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = textarea.value.trim();
+      if (!text) return;
+      addNote(ref, text);
+      rerender({ focus: formId });
+    });
+
+    // Enter adds the note; Shift+Enter inserts a new line.
+    textarea.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    return section;
+  }
+
+  function heading(text, sub) {
+    var h = document.createElement('h2');
+    h.className = 'date-heading';
+    h.textContent = text;
+    if (sub) {
+      var small = document.createElement('small');
+      small.textContent = sub;
+      h.prepend(small);
+    }
+    return h;
+  }
+
+  function rerenderToday(opts) {
+    show(renderToday, opts);
+  }
+
+  function renderToday() {
+    var now = new Date();
+    var day = now.getDate();
+    var month = now.getMonth() + 1;
+    var lastDay = daysInMonth(now.getFullYear(), now.getMonth());
+    var frag = document.createDocumentFragment();
+
+    frag.appendChild(heading(
+      now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      'Today'
+    ));
+
+    // On the first of the month, open that month's folder too.
+    if (day === 1) {
+      frag.appendChild(renderFolder({ kind: 'months', n: month },
+        MONTHS[month - 1] + ' (month folder)', rerenderToday));
+    }
+
+    frag.appendChild(renderFolder({ kind: 'days', n: day }, 'Day ' + day, rerenderToday));
+
+    // On the last day of a short month, also show the day folders
+    // this month never reaches (e.g. 29–31 in February) so nothing is missed.
+    if (day === lastDay) {
+      for (var d = lastDay + 1; d <= 31; d++) {
+        frag.appendChild(renderFolder({ kind: 'days', n: d },
+          'Day ' + d + ' (no such day this month)', rerenderToday));
+      }
+    }
+
+    return frag;
+  }
+
+  function gridLink(ref, label, isCurrent) {
+    var a = document.createElement('a');
+    a.href = folderHref(ref);
+    a.textContent = label;
+    if (isCurrent) a.className = 'current';
+    var count = folderNotes(ref).length;
+    a.setAttribute('aria-label', folderLabel(ref) + ', ' + count + (count === 1 ? ' note' : ' notes'));
+    if (count) {
+      var badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = count;
+      badge.setAttribute('aria-hidden', 'true');
+      a.appendChild(badge);
+    }
+    return a;
+  }
+
+  function renderFolders() {
+    var now = new Date();
+    var frag = document.createDocumentFragment();
+
+    var daySection = document.createElement('section');
+    daySection.className = 'grid-section';
+    daySection.innerHTML = '<h2>Days</h2>';
+    var dayGrid = document.createElement('div');
+    dayGrid.className = 'grid days';
+    for (var d = 1; d <= 31; d++) {
+      dayGrid.appendChild(gridLink({ kind: 'days', n: d }, String(d), d === now.getDate()));
+    }
+    daySection.appendChild(dayGrid);
+
+    var monthSection = document.createElement('section');
+    monthSection.className = 'grid-section';
+    monthSection.innerHTML = '<h2>Months</h2>';
+    var monthGrid = document.createElement('div');
+    monthGrid.className = 'grid months';
+    for (var m = 1; m <= 12; m++) {
+      monthGrid.appendChild(gridLink({ kind: 'months', n: m },
+        MONTHS[m - 1].slice(0, 3), m === now.getMonth() + 1));
+    }
+    monthSection.appendChild(monthGrid);
+
+    frag.appendChild(daySection);
+    frag.appendChild(monthSection);
+    return frag;
+  }
+
+  function renderSingleFolder(ref) {
+    var frag = document.createDocumentFragment();
+    var back = document.createElement('a');
+    back.href = '#/folders';
+    back.className = 'back';
+    back.textContent = '‹ All folders';
+    frag.appendChild(back);
+    frag.appendChild(renderFolder(ref, null, function (opts) {
+      show(function () { return renderSingleFolder(ref); }, opts);
+    }));
+    return frag;
+  }
+
+  /* ---------- Router ---------- */
+
+  function parseRoute() {
+    var hash = location.hash.replace(/^#\/?/, '');
+    var parts = hash.split('/');
+    var n = Number(parts[1]);
+    if (parts[0] === 'folders') return { name: 'folders' };
+    if (parts[0] === 'day' && n >= 1 && n <= 31) return { name: 'folder', ref: { kind: 'days', n: n } };
+    if (parts[0] === 'month' && n >= 1 && n <= 12) return { name: 'folder', ref: { kind: 'months', n: n } };
+    return { name: 'today' };
+  }
+
+  function show(build, opts) {
+    var scrollY = window.scrollY;
+    view.replaceChildren(build());
+    if (opts && opts.focus) {
+      var el = document.getElementById(opts.focus);
+      if (el) el.focus();
+      window.scrollTo(0, scrollY);
+    }
+  }
+
+  function route(opts) {
+    var r = parseRoute();
+    var active = r.name === 'today' ? 'today' : 'folders';
+    document.querySelectorAll('[data-nav]').forEach(function (a) {
+      if (a.dataset.nav === active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+
+    if (r.name === 'today') {
+      show(renderToday, opts);
+    } else if (r.name === 'folders') {
+      show(renderFolders, opts);
+    } else {
+      show(function () { return renderSingleFolder(r.ref); }, opts);
+    }
+  }
+
+  window.addEventListener('hashchange', function () {
+    route();
+    view.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  });
+
+  // The day may have changed while the app sat in the background.
+  var lastRenderedDate = new Date().toDateString();
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    var today = new Date().toDateString();
+    if (today !== lastRenderedDate) {
+      lastRenderedDate = today;
+      route();
+    }
+  });
+
+  // Keep multiple open tabs in sync.
+  window.addEventListener('storage', function (e) {
+    if (e.key === STORAGE_KEY) {
+      data = load();
+      route();
+    }
+  });
+
+  route();
+
+  /* ---------- Service worker ---------- */
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function (err) {
+        console.warn('Service worker registration failed', err);
+      });
+    });
+  }
+})();

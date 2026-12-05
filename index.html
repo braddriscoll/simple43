@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Simple 43</title>
+  <meta name="description" content="A simple 43 folders tickler file: 31 day folders and 12 month folders.">
+  <meta name="theme-color" content="#2f5d50">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Simple 43">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1 class="app-title">Simple 43</h1>
+    <nav class="tabs" aria-label="Main">
+      <a href="#/today" data-nav="today">Today</a>
+      <a href="#/folders" data-nav="folders">Folders</a>
+    </nav>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <template id="folder-template">
+    <section class="folder">
+      <header class="folder-header">
+        <h2 class="folder-title"></h2>
+        <span class="folder-count"></span>
+      </header>
+      <ul class="notes"></ul>
+      <form class="add-note">
+        <label class="visually-hidden">New note</label>
+        <textarea name="text" rows="2" placeholder="Add a note…"></textarea>
+        <button type="submit">Add</button>
+      </form>
+    </section>
+  </template>
+
+  <template id="note-template">
+    <li class="note">
+      <div class="note-text" contenteditable="true" spellcheck="true"></div>
+      <div class="note-actions">
+        <label class="move">
+          <span class="visually-hidden">Move to folder</span>
+          <select aria-label="Move to folder"></select>
+        </label>
+        <button type="button" class="delete" aria-label="Delete note">Delete</button>
+      </div>
+    </li>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
