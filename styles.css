@@ -28,11 +28,15 @@
 
 html, body { margin: 0; }
 
+/* --header-h is set from the header's real height in app.js. */
+html { scroll-padding-top: calc(var(--header-h, 4rem) + 0.5rem); }
+
 body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
+  padding-top: var(--header-h, 4rem);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -44,11 +48,14 @@ body {
   white-space: nowrap;
 }
 
-/* Header */
+/* Header: fixed to the top of the screen. */
 .app-header {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 1;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  will-change: transform;
   display: flex;
   align-items: center;
   justify-content: space-between;

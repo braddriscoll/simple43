@@ -909,6 +909,30 @@
 
   route();
 
+  /* ---------- Fixed header ---------- */
+
+  var header = document.querySelector('.app-header');
+
+  // Reserve room under the header for its actual height.
+  function syncHeaderHeight() {
+    document.documentElement.style.setProperty('--header-h', header.offsetHeight + 'px');
+  }
+  syncHeaderHeight();
+  if ('ResizeObserver' in window) new ResizeObserver(syncHeaderHeight).observe(header);
+  else window.addEventListener('resize', syncHeaderHeight);
+
+  // When the iPhone keyboard is open, iOS slides the page up, taking fixed
+  // elements with it. Keep the header pinned to the visible part of the screen.
+  if (window.visualViewport) {
+    var vv = window.visualViewport;
+    var pinHeader = function () {
+      var offset = Math.abs(vv.scale - 1) < 0.01 ? Math.max(0, vv.offsetTop) : 0;
+      header.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+    };
+    vv.addEventListener('resize', pinHeader);
+    vv.addEventListener('scroll', pinHeader);
+  }
+
   /* ---------- Service worker ---------- */
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
