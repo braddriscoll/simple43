@@ -5,14 +5,24 @@ progressive web app using only HTML, CSS and JavaScript. No dependencies and no 
 
 ## Features
 
-- **Today view.** The app opens on today's day folder. On the 1st of a month it also shows that
-  month's folder.
+- **Today view.** The app opens on the notes due today: today's day folder, plus that month's folder
+  on the 1st.
 - **Short months.** On the last day of a month with fewer than 31 days, it also shows the day folders
   that month skips (for example, days 29–31 on February 28), so no note is missed.
+- **Due dates.** Each note is due the next time its folder comes up after it was filed. A note added
+  to Day 3 on the 10th is due on the 3rd of next month; a note in the March folder is due on March 1.
+  Folder views show each note's due date.
+- **Missed notes.** Notes whose due date passed without being dealt with appear in a **Missed** card at
+  the top of the Today view until you handle them.
+- **Done and snooze.** Due notes have **Done**, **Tomorrow**, **+1 week** and **+1 month** buttons.
+  Done removes a note; the snooze buttons re-file it in the right day folder.
+- **Repeating notes.** Tick **Repeat monthly** (or **Repeat yearly** for month folders), under the ⋯
+  button, for notes like "pay rent". Done then keeps the note for next time instead of removing it.
+- **Undo.** Done, snooze, move and delete all show a brief **Undo** button.
 - **Folders view.** A grid of all 43 folders, showing how many notes each one holds. Tap a folder to
   open it.
 - **Notes.** Add a note with Enter (Shift+Enter adds a new line). Tap a note's text to edit it. Clear
-  the text to delete it, or use Delete. Use **Move to…** to file it in another folder.
+  the text to delete it. Use **Move to…** to file it in another folder.
 - **App icon badge.** The home-screen icon shows how many notes are due today. The badge only
   updates while the app is open, so it can show yesterday's count until you next open the app. On
   iPhone, the installed app asks once to allow notifications, which iOS needs before it shows
@@ -59,7 +69,11 @@ new version.
 
 ```json
 {
-  "days":   { "1": [ { "id": "…", "text": "…", "created": 0, "updated": 0 } ], "…": [], "31": [] },
+  "days":   { "1": [ { "id": "…", "text": "…", "created": 0, "updated": 0,
+                       "after": "2026-12-05", "repeat": false } ], "…": [], "31": [] },
   "months": { "1": [], "…": [], "12": [] }
 }
 ```
+
+A note is due on the first date on or after `after` that its folder comes up. Notes saved before
+due dates existed get `after` set to the day they were created.

@@ -13,11 +13,52 @@
   var folderTemplate = document.getElementById('folder-template');
   var noteTemplate = document.getElementById('note-template');
 
+  /* ---------- Dates ---------- */
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  // Local calendar dates are stored as 'YYYY-MM-DD' keys.
+  function dateKey(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function fromKey(key) {
+    var p = key.split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function today() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function addDays(d, n) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  }
+
+  function sameDay(a, b) {
+    return a.getTime() === b.getTime();
+  }
+
+  function daysInMonth(year, monthIndex) {
+    return new Date(year, monthIndex + 1, 0).getDate();
+  }
+
+  function formatDue(d) {
+    var opts = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== today().getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString(undefined, opts);
+  }
+
   /* ---------- Storage ---------- */
 
   // Shape: { days: { "1": [note, ...], ... "31": [...] },
   //          months: { "1": [...], ... "12": [...] } }
-  // note:  { id, text, created, updated }
+  // note:  { id, text, created, updated, after, repeat }
+  //   after:  'YYYY-MM-DD'. The note is due on its folder's first date on
+  //           or after this day (see dueDate).
+  //   repeat: when true, Done keeps the note for next month (day folders)
+  //           or next year (month folders) instead of removing it.
   function emptyData() {
     var data = { days: {}, months: {} };
     for (var d = 1; d <= 31; d++) data.days[d] = [];
@@ -37,11 +78,18 @@
         data[kind][n] = src[n].filter(function (note) {
           return note && typeof note.text === 'string';
         }).map(function (note) {
+          var created = Number(note.created) || 0;
+          var after = typeof note.after === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(note.after)
+            ? note.after
+            // Notes from before due dates existed: due from the day they were made.
+            : dateKey(created ? new Date(created) : today());
           return {
             id: typeof note.id === 'string' && note.id ? note.id : makeId(),
             text: note.text,
-            created: Number(note.created) || 0,
-            updated: Number(note.updated) || 0
+            created: created,
+            updated: Number(note.updated) || 0,
+            after: after,
+            repeat: note.repeat === true
           };
         });
       });
@@ -81,7 +129,7 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
-  /* ---------- Folder helpers ---------- */
+  /* ---------- Folders and due dates ---------- */
 
   // A folder reference is { kind: 'days' | 'months', n: Number }.
   function folderNotes(ref) {
@@ -96,18 +144,44 @@
     return '#/' + (ref.kind === 'days' ? 'day' : 'month') + '/' + ref.n;
   }
 
-  function daysInMonth(year, monthIndex) {
-    return new Date(year, monthIndex + 1, 0).getDate();
+  function allFolders() {
+    var refs = [];
+    for (var m = 1; m <= 12; m++) refs.push({ kind: 'months', n: m });
+    for (var d = 1; d <= 31; d++) refs.push({ kind: 'days', n: d });
+    return refs;
+  }
+
+  // The first date on or after note.after that this folder comes up.
+  // Day folder n comes up on day n of each month, or on the last day of a
+  // month that has no day n. Month folder n comes up on the 1st of month n.
+  function dueDate(ref, note) {
+    var a = fromKey(note.after);
+    var y = a.getFullYear();
+    if (ref.kind === 'days') {
+      var m = a.getMonth();
+      var thisMonth = new Date(y, m, Math.min(ref.n, daysInMonth(y, m)));
+      if (thisMonth >= a) return thisMonth;
+      return new Date(y, m + 1, Math.min(ref.n, daysInMonth(y, m + 1)));
+    }
+    var first = new Date(y, ref.n - 1, 1);
+    return first >= a ? first : new Date(y + 1, ref.n - 1, 1);
+  }
+
+  function findNote(ref, id) {
+    return folderNotes(ref).find(function (n) { return n.id === id; });
   }
 
   function addNote(ref, text) {
     var now = Date.now();
-    folderNotes(ref).push({ id: makeId(), text: text, created: now, updated: now });
+    folderNotes(ref).push({
+      id: makeId(), text: text, created: now, updated: now,
+      after: dateKey(today()), repeat: false
+    });
     save();
   }
 
   function updateNote(ref, id, text) {
-    var note = folderNotes(ref).find(function (n) { return n.id === id; });
+    var note = findNote(ref, id);
     if (!note) return;
     note.text = text;
     note.updated = Date.now();
@@ -123,12 +197,104 @@
     return removed;
   }
 
-  function moveNote(from, to, id) {
+  // Files a note in another folder, due when that folder next comes up
+  // on or after `after` (default today).
+  function moveNote(from, to, id, after) {
     var note = removeNote(from, id);
-    if (!note) return;
+    if (!note) return null;
+    note.after = dateKey(after || today());
     note.updated = Date.now();
     folderNotes(to).push(note);
     save();
+    return note;
+  }
+
+  // Notes due on or before a date, across every folder, oldest first.
+  function notesDue(test) {
+    var items = [];
+    allFolders().forEach(function (ref) {
+      folderNotes(ref).forEach(function (note) {
+        var due = dueDate(ref, note);
+        if (test(due)) items.push({ ref: ref, note: note, due: due });
+      });
+    });
+    return items.sort(function (a, b) { return a.due - b.due; });
+  }
+
+  /* ---------- Undo toast ---------- */
+
+  var toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.setAttribute('role', 'status');
+  toast.hidden = true;
+  document.body.appendChild(toast);
+  var toastTimer = null;
+
+  // Shows a message with an Undo button that puts back `snapshot`
+  // (the saved data from just before the change).
+  function showToast(message, snapshot) {
+    clearTimeout(toastTimer);
+    toast.replaceChildren();
+    var text = document.createElement('span');
+    text.textContent = message;
+    toast.appendChild(text);
+    if (snapshot) {
+      var undo = document.createElement('button');
+      undo.type = 'button';
+      undo.textContent = 'Undo';
+      undo.addEventListener('click', function () {
+        data = normalize(JSON.parse(snapshot));
+        save();
+        route();
+        hideToast();
+      });
+      toast.appendChild(undo);
+    }
+    toast.hidden = false;
+    toastTimer = setTimeout(hideToast, 6000);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toast.hidden = true;
+  }
+
+  function snapshot() {
+    return JSON.stringify(data);
+  }
+
+  /* ---------- Note actions ---------- */
+
+  function markDone(ref, note) {
+    var before = snapshot();
+    if (note.repeat) {
+      // Done for this time: due again when the folder next comes up.
+      note.after = dateKey(addDays(today(), 1));
+      note.updated = Date.now();
+      save();
+      showToast('Done. Next: ' + formatDue(dueDate(ref, note)), before);
+    } else {
+      removeNote(ref, note.id);
+      showToast('Done', before);
+    }
+    route();
+  }
+
+  // Re-files a note so it comes up on `target` (a date after today).
+  function snoozeTo(ref, note, target) {
+    var before = snapshot();
+    moveNote(ref, { kind: 'days', n: target.getDate() }, note.id, target);
+    showToast('Moved to ' + formatDue(target), before);
+    route();
+  }
+
+  function snoozeTarget(kind) {
+    var t = today();
+    if (kind === 'month') {
+      var y = t.getFullYear(), m = t.getMonth() + 1;
+      return new Date(y, m, Math.min(t.getDate(), daysInMonth(y, m)));
+    }
+    return addDays(t, Number(kind));
   }
 
   /* ---------- Rendering ---------- */
@@ -157,45 +323,115 @@
     select.appendChild(months);
   }
 
-  function renderNote(ref, note, rerender) {
+  // mode: 'today' (due today), 'missed' (overdue) or 'folder' (folder view).
+  function renderNote(ref, note, mode) {
     var li = noteTemplate.content.firstElementChild.cloneNode(true);
+    var meta = li.querySelector('.note-meta');
     var textEl = li.querySelector('.note-text');
+    var primary = li.querySelector('.primary-actions');
+    var more = li.querySelector('.more-actions');
+    var moreBtn = li.querySelector('.more');
+    var repeatBox = li.querySelector('.repeat input');
     var select = li.querySelector('select');
     var del = li.querySelector('.delete');
+    var due = dueDate(ref, note);
+    var t = today();
+    var isDue = due <= t;
+    var period = ref.kind === 'days' ? 'monthly' : 'yearly';
+
+    // Meta line: where the note is from and when it is due.
+    var parts = [];
+    if (mode === 'missed') parts.push(folderLabel(ref) + ' · was due ' + formatDue(due));
+    if (mode === 'folder') {
+      parts.push(sameDay(due, t) ? 'Due today'
+        : due < t ? 'Overdue · was due ' + formatDue(due)
+        : 'Due ' + formatDue(due));
+    }
+    if (note.repeat) parts.push('Repeats ' + period);
+    meta.textContent = parts.join(' · ');
+    meta.hidden = !parts.length;
+    if (mode === 'missed' || (mode === 'folder' && due < t)) meta.classList.add('overdue');
 
     textEl.textContent = note.text;
 
+    // Editing. Clearing a note's text deletes it (with Undo).
+    var beforeEdit = null;
+    textEl.addEventListener('focus', function () { beforeEdit = snapshot(); });
     textEl.addEventListener('input', function () {
       updateNote(ref, note.id, textEl.innerText);
     });
     textEl.addEventListener('blur', function () {
-      // Clearing a note's text deletes it.
       if (!textEl.innerText.trim()) {
         removeNote(ref, note.id);
-        rerender();
+        showToast('Note deleted', beforeEdit);
+        route();
       }
+    });
+
+    // Primary actions appear for notes that are due: Done, and for
+    // one-off notes, quick snoozes.
+    if (isDue) {
+      li.querySelector('.done').addEventListener('click', function () { markDone(ref, note); });
+      li.querySelectorAll('[data-snooze]').forEach(function (btn) {
+        if (note.repeat) {
+          btn.remove();
+          return;
+        }
+        btn.addEventListener('click', function () {
+          snoozeTo(ref, note, snoozeTarget(btn.dataset.snooze));
+        });
+      });
+    } else {
+      primary.remove();
+    }
+
+    // Secondary actions: always shown in folder view, behind "More" elsewhere.
+    if (mode === 'folder' || !isDue) {
+      if (moreBtn) moreBtn.remove();
+      more.hidden = false;
+    } else {
+      li.classList.add('has-more');
+      moreBtn.addEventListener('click', function () {
+        more.hidden = !more.hidden;
+        moreBtn.setAttribute('aria-expanded', String(!more.hidden));
+      });
+    }
+
+    li.querySelector('.repeat span').textContent = 'Repeat ' + period;
+    repeatBox.checked = note.repeat;
+    repeatBox.addEventListener('change', function () {
+      var current = findNote(ref, note.id);
+      if (!current) return;
+      current.repeat = repeatBox.checked;
+      current.updated = Date.now();
+      save();
+      route();
     });
 
     buildMoveSelect(select, ref);
     select.addEventListener('change', function () {
       var parts = select.value.split(':');
-      moveNote(ref, { kind: parts[0], n: Number(parts[1]) }, note.id);
-      rerender();
+      var to = { kind: parts[0], n: Number(parts[1]) };
+      var before = snapshot();
+      var moved = moveNote(ref, to, note.id);
+      if (moved) showToast('Moved to ' + folderLabel(to) + ', due ' + formatDue(dueDate(to, moved)), before);
+      route();
     });
 
     del.addEventListener('click', function () {
-      if (confirm('Delete this note?')) {
-        removeNote(ref, note.id);
-        rerender();
-      }
+      var before = snapshot();
+      removeNote(ref, note.id);
+      showToast('Note deleted', before);
+      route();
     });
 
     return li;
   }
 
-  function renderFolder(ref, title, rerender) {
+  // A folder card. `notes` is the list to show (defaults to every note in
+  // the folder); `mode` is passed to renderNote.
+  function renderFolder(ref, title, notes, mode, emptyText) {
     var section = folderTemplate.content.firstElementChild.cloneNode(true);
-    var notes = folderNotes(ref);
     var list = section.querySelector('.notes');
     var form = section.querySelector('.add-note');
     var textarea = form.querySelector('textarea');
@@ -204,12 +440,13 @@
     section.querySelector('.folder-title').textContent = title || folderLabel(ref);
     section.querySelector('.folder-count').textContent =
       notes.length === 1 ? '1 note' : notes.length + ' notes';
+    list.dataset.empty = emptyText || 'No notes in this folder.';
 
     textarea.id = formId;
     form.querySelector('label').htmlFor = formId;
 
     notes.forEach(function (note) {
-      list.appendChild(renderNote(ref, note, rerender));
+      list.appendChild(renderNote(ref, note, mode));
     });
 
     form.addEventListener('submit', function (e) {
@@ -217,7 +454,7 @@
       var text = textarea.value.trim();
       if (!text) return;
       addNote(ref, text);
-      rerender({ focus: formId });
+      route({ focus: formId });
     });
 
     // Enter adds the note; Shift+Enter inserts a new line.
@@ -228,6 +465,30 @@
       }
     });
 
+    return section;
+  }
+
+  function renderMissed(items) {
+    var section = document.createElement('section');
+    section.className = 'folder missed';
+    var header = document.createElement('header');
+    header.className = 'folder-header';
+    var h = document.createElement('h2');
+    h.className = 'folder-title';
+    h.textContent = 'Missed';
+    var count = document.createElement('span');
+    count.className = 'folder-count';
+    count.textContent = items.length === 1 ? '1 note' : items.length + ' notes';
+    header.appendChild(h);
+    header.appendChild(count);
+    section.appendChild(header);
+
+    var list = document.createElement('ul');
+    list.className = 'notes';
+    items.forEach(function (item) {
+      list.appendChild(renderNote(item.ref, item.note, 'missed'));
+    });
+    section.appendChild(list);
     return section;
   }
 
@@ -243,11 +504,7 @@
     return h;
   }
 
-  function rerenderToday(opts) {
-    show(renderToday, opts);
-  }
-
-  // The folders that are "due" today, with their titles for the Today view.
+  // The folders that come up today, with their titles for the Today view.
   function todayFolders(now) {
     var day = now.getDate();
     var month = now.getMonth() + 1;
@@ -273,19 +530,26 @@
   }
 
   function renderToday() {
-    var now = new Date();
+    var t = today();
     var frag = document.createDocumentFragment();
 
     frag.appendChild(heading(
-      now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      t.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
       'Today'
     ));
 
     var prompt = renderBadgePrompt();
     if (prompt) frag.appendChild(prompt);
 
-    todayFolders(now).forEach(function (f) {
-      frag.appendChild(renderFolder(f.ref, f.title, rerenderToday));
+    // Notes whose day passed without being dealt with.
+    var missed = notesDue(function (due) { return due < t; });
+    if (missed.length) frag.appendChild(renderMissed(missed));
+
+    todayFolders(t).forEach(function (f) {
+      var dueToday = folderNotes(f.ref).filter(function (note) {
+        return sameDay(dueDate(f.ref, note), t);
+      });
+      frag.appendChild(renderFolder(f.ref, f.title, dueToday, 'today', 'Nothing due today.'));
     });
 
     return frag;
@@ -346,9 +610,11 @@
     back.className = 'back';
     back.textContent = '‹ All folders';
     frag.appendChild(back);
-    frag.appendChild(renderFolder(ref, null, function (opts) {
-      show(function () { return renderSingleFolder(ref); }, opts);
-    }));
+    // Soonest due first.
+    var notes = folderNotes(ref).slice().sort(function (a, b) {
+      return dueDate(ref, a) - dueDate(ref, b);
+    });
+    frag.appendChild(renderFolder(ref, null, notes, 'folder'));
     return frag;
   }
 
@@ -511,10 +777,10 @@
   // next opened. On iOS, badges also need notification permission.
   var BADGE_PROMPT_KEY = 'simple43.badgePromptDismissed';
 
+  // Notes due today plus any missed ones.
   function todayNoteCount() {
-    return todayFolders(new Date()).reduce(function (sum, f) {
-      return sum + folderNotes(f.ref).length;
-    }, 0);
+    var t = today();
+    return notesDue(function (due) { return due <= t; }).length;
   }
 
   function updateBadge() {

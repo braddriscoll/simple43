@@ -42,13 +42,19 @@
 
   <template id="note-template">
     <li class="note">
+      <div class="note-meta"></div>
       <div class="note-text" contenteditable="true" spellcheck="true"></div>
-      <div class="note-actions">
-        <label class="move">
-          <span class="visually-hidden">Move to folder</span>
-          <select aria-label="Move to folder"></select>
-        </label>
-        <button type="button" class="delete" aria-label="Delete note">Delete</button>
+      <div class="note-actions primary-actions">
+        <button type="button" class="done">Done</button>
+        <button type="button" data-snooze="1">Tomorrow</button>
+        <button type="button" data-snooze="7">+1 week</button>
+        <button type="button" data-snooze="month">+1 month</button>
+        <button type="button" class="more" aria-expanded="false" aria-label="More actions">&#8943;</button>
+      </div>
+      <div class="note-actions more-actions" hidden>
+        <label class="repeat"><input type="checkbox"> <span>Repeat monthly</span></label>
+        <select aria-label="Move to folder"></select>
+        <button type="button" class="delete">Delete</button>
       </div>
     </li>
   </template>

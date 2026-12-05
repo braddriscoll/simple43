@@ -101,7 +101,7 @@ main {
 .notes { list-style: none; margin: 0; padding: 0; }
 
 .notes:empty::before {
-  content: "No notes in this folder.";
+  content: attr(data-empty);
   display: block;
   color: var(--muted);
   font-style: italic;
@@ -109,9 +109,14 @@ main {
 }
 
 .note {
+  position: relative;
   border-top: 1px solid var(--border);
   padding: 0.6rem 0;
 }
+
+/* Room for the "More" button in the top-right corner. */
+.note.has-more .note-meta,
+.note.has-more .note-text { margin-right: 2.6rem; }
 
 .note:first-child { border-top: none; }
 
@@ -126,7 +131,85 @@ main {
 
 .note-text:focus { background: var(--accent-soft); }
 
-.note-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.35rem; }
+.note-meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding: 0 0.3rem 0.15rem;
+}
+
+.note-meta.overdue { color: var(--danger); }
+
+.note-meta[hidden], .note-actions[hidden] { display: none; }
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.primary-actions { gap: 0.35rem; }
+.primary-actions button { padding: 0.35rem 0.5rem; }
+
+button.done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.primary-actions button.more {
+  position: absolute;
+  top: 0.55rem;
+  right: 0;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.55rem;
+}
+
+.repeat {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.missed { border-color: var(--danger); }
+.missed .folder-title { color: var(--danger); }
+
+/* Undo toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 1rem);
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: calc(100% - 2rem);
+  padding: 0.65rem 0.75rem 0.65rem 1rem;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  font-size: 0.9rem;
+}
+
+.toast[hidden] { display: none; }
+
+.toast button {
+  background: transparent;
+  border: none;
+  color: var(--accent-soft);
+  font-weight: 700;
+  padding: 0.2rem 0.4rem;
+}
 
 select, button, textarea {
   font: inherit;
@@ -251,3 +334,11 @@ button.primary {
 .backup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
 
 .backup-actions button { padding: 0.5rem 0.9rem; font-size: 0.9rem; }
+
+/* Very narrow phones (e.g. the original iPhone SE) */
+@media (max-width: 360px) {
+  main { padding: 0.75rem; }
+  .folder { padding: 0.75rem; }
+  .primary-actions { gap: 0.25rem; }
+  .primary-actions button { font-size: 0.8rem; padding: 0.3rem 0.35rem; }
+}
