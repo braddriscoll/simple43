@@ -237,3 +237,17 @@ button.primary {
   color: var(--surface);
   font-weight: 600;
 }
+
+/* Backup */
+.backup-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+
+.backup-card p { margin: 0 0 0.6rem; }
+
+.backup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+
+.backup-actions button { padding: 0.5rem 0.9rem; font-size: 0.9rem; }

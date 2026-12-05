@@ -25,22 +25,45 @@
     return data;
   }
 
-  function load() {
+  // Builds clean data from anything that looks like saved notes, keeping
+  // only well-formed notes. Used for localStorage and for imported backups.
+  function normalize(saved) {
     var data = emptyData();
-    try {
-      var saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (saved && typeof saved === 'object') {
-        ['days', 'months'].forEach(function (kind) {
-          var src = saved[kind] || {};
-          Object.keys(data[kind]).forEach(function (n) {
-            if (Array.isArray(src[n])) data[kind][n] = src[n];
-          });
+    if (!saved || typeof saved !== 'object') return data;
+    ['days', 'months'].forEach(function (kind) {
+      var src = saved[kind] || {};
+      Object.keys(data[kind]).forEach(function (n) {
+        if (!Array.isArray(src[n])) return;
+        data[kind][n] = src[n].filter(function (note) {
+          return note && typeof note.text === 'string';
+        }).map(function (note) {
+          return {
+            id: typeof note.id === 'string' && note.id ? note.id : makeId(),
+            text: note.text,
+            created: Number(note.created) || 0,
+            updated: Number(note.updated) || 0
+          };
         });
-      }
+      });
+    });
+    return data;
+  }
+
+  function load() {
+    try {
+      return normalize(JSON.parse(localStorage.getItem(STORAGE_KEY)));
     } catch (e) {
       console.warn('Could not read saved notes', e);
+      return emptyData();
     }
-    return data;
+  }
+
+  function countNotes(d) {
+    var total = 0;
+    ['days', 'months'].forEach(function (kind) {
+      Object.keys(d[kind]).forEach(function (n) { total += d[kind][n].length; });
+    });
+    return total;
   }
 
   var data = load();
@@ -312,6 +335,7 @@
 
     frag.appendChild(daySection);
     frag.appendChild(monthSection);
+    frag.appendChild(renderBackup());
     return frag;
   }
 
@@ -326,6 +350,158 @@
       show(function () { return renderSingleFolder(ref); }, opts);
     }));
     return frag;
+  }
+
+  /* ---------- Backup and restore ---------- */
+
+  var LAST_BACKUP_KEY = 'simple43.lastBackup';
+  var BACKUP_FORMAT = 'simple43-backup';
+
+  function formatDate(ms) {
+    return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  function backupFile() {
+    var now = new Date();
+    var stamp = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
+      '-' + String(now.getDate()).padStart(2, '0');
+    var json = JSON.stringify({
+      format: BACKUP_FORMAT,
+      version: 1,
+      exported: now.toISOString(),
+      data: data
+    }, null, 2);
+    return new File([json], 'simple43-backup-' + stamp + '.json', { type: 'application/json' });
+  }
+
+  function downloadFile(file) {
+    var url = URL.createObjectURL(file);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function exportBackup() {
+    var file = backupFile();
+    var done = function () {
+      localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+      route();
+    };
+    // On phones, the share sheet is the reliable way to save a file
+    // (e.g. "Save to Files" on iPhone). Elsewhere, download it.
+    var touch = window.matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Simple 43 backup' }).then(done, function (err) {
+        if (err && err.name !== 'AbortError') {
+          downloadFile(file);
+          done();
+        }
+      });
+    } else {
+      downloadFile(file);
+      done();
+    }
+  }
+
+  function importBackup(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed;
+      try {
+        parsed = JSON.parse(reader.result);
+      } catch (e) {
+        alert('That file isn\u2019t a Simple 43 backup.');
+        return;
+      }
+      // Accept a backup file, or a bare copy of the saved data.
+      var raw = parsed && parsed.format === BACKUP_FORMAT ? parsed.data : parsed;
+      if (!raw || typeof raw !== 'object' || (!raw.days && !raw.months)) {
+        alert('That file isn\u2019t a Simple 43 backup.');
+        return;
+      }
+      var incoming = normalize(raw);
+      var count = countNotes(incoming);
+      var when = parsed.exported ? ' from ' + formatDate(Date.parse(parsed.exported)) : '';
+      var current = countNotes(data);
+      var message = 'Restore ' + count + (count === 1 ? ' note' : ' notes') + when + '?' +
+        (current ? '\n\nThis replaces the ' + current + (current === 1 ? ' note' : ' notes') +
+          ' in the app now.' : '');
+      if (!confirm(message)) return;
+      data = incoming;
+      save();
+      route();
+      alert('Backup restored.');
+    };
+    reader.onerror = function () {
+      alert('Could not read that file.');
+    };
+    reader.readAsText(file);
+  }
+
+  function renderBackup() {
+    var section = document.createElement('section');
+    section.className = 'grid-section backup';
+
+    var h = document.createElement('h2');
+    h.textContent = 'Backup';
+    section.appendChild(h);
+
+    var card = document.createElement('div');
+    card.className = 'backup-card';
+
+    var status = document.createElement('p');
+    var last = Number(localStorage.getItem(LAST_BACKUP_KEY));
+    var total = countNotes(data);
+    status.textContent = total + (total === 1 ? ' note' : ' notes') + ' saved on this device. ' +
+      (last ? 'Last backup: ' + formatDate(last) + '.' : 'Not backed up yet.');
+    card.appendChild(status);
+
+    var hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Notes live only in this app. Save a backup to Files or iCloud Drive now and then, ' +
+      'so you can restore them on a new phone or after deleting the app.';
+    card.appendChild(hint);
+
+    var actions = document.createElement('div');
+    actions.className = 'backup-actions';
+
+    var exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'primary';
+    exportBtn.textContent = 'Save backup';
+    exportBtn.addEventListener('click', exportBackup);
+
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.hidden = true;
+    input.addEventListener('change', function () {
+      if (input.files && input.files[0]) importBackup(input.files[0]);
+      input.value = '';
+    });
+
+    var importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.textContent = 'Restore from backup';
+    importBtn.addEventListener('click', function () { input.click(); });
+
+    actions.appendChild(importBtn);
+    actions.appendChild(exportBtn);
+    card.appendChild(actions);
+    card.appendChild(input);
+    section.appendChild(card);
+    return section;
+  }
+
+  // Ask the browser not to clear the app's storage when space runs low.
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persisted().then(function (persisted) {
+      if (!persisted) return navigator.storage.persist();
+    }).catch(function () { /* not supported */ });
   }
 
   /* ---------- App icon badge ---------- */

@@ -17,6 +17,10 @@ progressive web app using only HTML, CSS and JavaScript. No dependencies and no 
   updates while the app is open, so it can show yesterday's count until you next open the app. On
   iPhone, the installed app asks once to allow notifications, which iOS needs before it shows
   badges.
+- **Backup and restore.** In the Folders view, **Save backup** saves all notes as a `.json` file (on
+  iPhone, through the share sheet: choose **Save to Files**). **Restore from backup** loads a backup
+  file and replaces the notes in the app, after asking first. The app also asks the browser to keep
+  its storage from being cleared automatically.
 - **Storage.** Notes are kept in the browser's `localStorage` under the key `simple43.v1`, so they
   stay on the device.
 - **Offline and installable.** A service worker caches the app, and the web manifest lets you add it
