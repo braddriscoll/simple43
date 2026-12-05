@@ -51,6 +51,7 @@
     } catch (e) {
       alert('Could not save notes: ' + e.message);
     }
+    updateBadge();
   }
 
   function makeId() {
@@ -223,11 +224,33 @@
     show(renderToday, opts);
   }
 
-  function renderToday() {
-    var now = new Date();
+  // The folders that are "due" today, with their titles for the Today view.
+  function todayFolders(now) {
     var day = now.getDate();
     var month = now.getMonth() + 1;
     var lastDay = daysInMonth(now.getFullYear(), now.getMonth());
+    var folders = [];
+
+    // On the first of the month, open that month's folder too.
+    if (day === 1) {
+      folders.push({ ref: { kind: 'months', n: month }, title: MONTHS[month - 1] + ' (month folder)' });
+    }
+
+    folders.push({ ref: { kind: 'days', n: day }, title: 'Day ' + day });
+
+    // On the last day of a short month, also show the day folders
+    // this month never reaches (e.g. 29–31 in February) so nothing is missed.
+    if (day === lastDay) {
+      for (var d = lastDay + 1; d <= 31; d++) {
+        folders.push({ ref: { kind: 'days', n: d }, title: 'Day ' + d + ' (no such day this month)' });
+      }
+    }
+
+    return folders;
+  }
+
+  function renderToday() {
+    var now = new Date();
     var frag = document.createDocumentFragment();
 
     frag.appendChild(heading(
@@ -235,22 +258,12 @@
       'Today'
     ));
 
-    // On the first of the month, open that month's folder too.
-    if (day === 1) {
-      frag.appendChild(renderFolder({ kind: 'months', n: month },
-        MONTHS[month - 1] + ' (month folder)', rerenderToday));
-    }
+    var prompt = renderBadgePrompt();
+    if (prompt) frag.appendChild(prompt);
 
-    frag.appendChild(renderFolder({ kind: 'days', n: day }, 'Day ' + day, rerenderToday));
-
-    // On the last day of a short month, also show the day folders
-    // this month never reaches (e.g. 29–31 in February) so nothing is missed.
-    if (day === lastDay) {
-      for (var d = lastDay + 1; d <= 31; d++) {
-        frag.appendChild(renderFolder({ kind: 'days', n: d },
-          'Day ' + d + ' (no such day this month)', rerenderToday));
-      }
-    }
+    todayFolders(now).forEach(function (f) {
+      frag.appendChild(renderFolder(f.ref, f.title, rerenderToday));
+    });
 
     return frag;
   }
@@ -315,6 +328,75 @@
     return frag;
   }
 
+  /* ---------- App icon badge ---------- */
+
+  // Shows today's note count on the home-screen icon. The badge only
+  // changes while the app is running, so it can be stale until the app is
+  // next opened. On iOS, badges also need notification permission.
+  var BADGE_PROMPT_KEY = 'simple43.badgePromptDismissed';
+
+  function todayNoteCount() {
+    return todayFolders(new Date()).reduce(function (sum, f) {
+      return sum + folderNotes(f.ref).length;
+    }, 0);
+  }
+
+  function updateBadge() {
+    if (!('setAppBadge' in navigator)) return;
+    var count = todayNoteCount();
+    var result = count ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+    if (result && result.catch) result.catch(function () { /* not allowed yet */ });
+  }
+
+  function isInstalled() {
+    return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  }
+
+  function badgeNeedsPermission() {
+    return 'setAppBadge' in navigator &&
+      'Notification' in window &&
+      Notification.permission === 'default' &&
+      isInstalled() &&
+      localStorage.getItem(BADGE_PROMPT_KEY) !== '1';
+  }
+
+  function renderBadgePrompt() {
+    if (!badgeNeedsPermission()) return null;
+    var box = document.createElement('div');
+    box.className = 'badge-prompt';
+
+    var text = document.createElement('p');
+    text.textContent = 'Show the number of today\u2019s notes on the app icon?';
+
+    var actions = document.createElement('div');
+    actions.className = 'badge-prompt-actions';
+
+    var later = document.createElement('button');
+    later.type = 'button';
+    later.textContent = 'Not now';
+    later.addEventListener('click', function () {
+      localStorage.setItem(BADGE_PROMPT_KEY, '1');
+      box.remove();
+    });
+
+    var allow = document.createElement('button');
+    allow.type = 'button';
+    allow.className = 'primary';
+    allow.textContent = 'Turn on';
+    allow.addEventListener('click', function () {
+      Notification.requestPermission().then(function () {
+        box.remove();
+        updateBadge();
+      });
+    });
+
+    actions.appendChild(later);
+    actions.appendChild(allow);
+    box.appendChild(text);
+    box.appendChild(actions);
+    return box;
+  }
+
   /* ---------- Router ---------- */
 
   function parseRoute() {
@@ -352,6 +434,7 @@
     } else {
       show(function () { return renderSingleFolder(r.ref); }, opts);
     }
+    updateBadge();
   }
 
   window.addEventListener('hashchange', function () {
@@ -363,7 +446,10 @@
   // The day may have changed while the app sat in the background.
   var lastRenderedDate = new Date().toDateString();
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') {
+      updateBadge();
+      return;
+    }
     var today = new Date().toDateString();
     if (today !== lastRenderedDate) {
       lastRenderedDate = today;

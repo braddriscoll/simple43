@@ -13,6 +13,10 @@ progressive web app using only HTML, CSS and JavaScript. No dependencies and no 
   open it.
 - **Notes.** Add a note with Enter (Shift+Enter adds a new line). Tap a note's text to edit it. Clear
   the text to delete it, or use Delete. Use **Move to…** to file it in another folder.
+- **App icon badge.** The home-screen icon shows how many notes are due today. The badge only
+  updates while the app is open, so it can show yesterday's count until you next open the app. On
+  iPhone, the installed app asks once to allow notifications, which iOS needs before it shows
+  badges.
 - **Storage.** Notes are kept in the browser's `localStorage` under the key `simple43.v1`, so they
   stay on the device.
 - **Offline and installable.** A service worker caches the app, and the web manifest lets you add it

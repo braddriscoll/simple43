@@ -217,3 +217,23 @@ button.delete { color: var(--danger); }
 }
 
 .hint { color: var(--muted); font-size: 0.85rem; }
+
+/* Badge permission prompt */
+.badge-prompt {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.badge-prompt p { margin: 0 0 0.6rem; }
+
+.badge-prompt-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
