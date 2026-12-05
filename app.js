@@ -59,6 +59,9 @@
   //           or after this day (see dueDate).
   //   repeat: when true, Done keeps the note for next month (day folders)
   //           or next year (month folders) instead of removing it.
+  //   target: optional 'YYYY-MM-DD'. Set on a note added for a date too far
+  //           ahead for a day folder: it waits in that month's folder and
+  //           offers to move to its day when the month comes up.
   function emptyData() {
     var data = { days: {}, months: {} };
     for (var d = 1; d <= 31; d++) data.days[d] = [];
@@ -89,7 +92,9 @@
             created: created,
             updated: Number(note.updated) || 0,
             after: after,
-            repeat: note.repeat === true
+            repeat: note.repeat === true,
+            target: typeof note.target === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(note.target)
+              ? note.target : null
           };
         });
       });
@@ -171,13 +176,31 @@
     return folderNotes(ref).find(function (n) { return n.id === id; });
   }
 
-  function addNote(ref, text) {
+  function addNote(ref, text, after, target) {
     var now = Date.now();
     folderNotes(ref).push({
       id: makeId(), text: text, created: now, updated: now,
-      after: dateKey(today()), repeat: false
+      after: dateKey(after || today()), repeat: false,
+      target: target ? dateKey(target) : null
     });
     save();
+  }
+
+  // Where a note for date `d` belongs. Dates before the same day next month
+  // go in their day folder, due that day. Later dates go in their month's
+  // folder, which comes up on the 1st, and remember the exact date.
+  function filingFor(d) {
+    var t = today();
+    var y = t.getFullYear(), m = t.getMonth() + 1;
+    var limit = new Date(y, m, Math.min(t.getDate(), daysInMonth(y, m)));
+    if (d < limit) {
+      return { ref: { kind: 'days', n: d.getDate() }, after: d, target: null };
+    }
+    return {
+      ref: { kind: 'months', n: d.getMonth() + 1 },
+      after: new Date(d.getFullYear(), d.getMonth(), 1),
+      target: d
+    };
   }
 
   function updateNote(ref, id, text) {
@@ -203,6 +226,7 @@
     var note = removeNote(from, id);
     if (!note) return null;
     note.after = dateKey(after || today());
+    note.target = null;
     note.updated = Date.now();
     folderNotes(to).push(note);
     save();
@@ -347,6 +371,7 @@
         : due < t ? 'Overdue · was due ' + formatDue(due)
         : 'Due ' + formatDue(due));
     }
+    if (note.target) parts.push('For ' + formatDue(fromKey(note.target)));
     if (note.repeat) parts.push('Repeats ' + period);
     meta.textContent = parts.join(' · ');
     meta.hidden = !parts.length;
@@ -371,9 +396,26 @@
     // Primary actions appear for notes that are due: Done, and for
     // one-off notes, quick snoozes.
     if (isDue) {
-      li.querySelector('.done').addEventListener('click', function () { markDone(ref, note); });
+      var doneBtn = li.querySelector('.done');
+      doneBtn.addEventListener('click', function () { markDone(ref, note); });
+      // A note waiting in a month folder for a set date: one tap files it
+      // in that day's folder, in place of the snooze buttons.
+      if (note.target) {
+        var target = fromKey(note.target);
+        var fileBtn = document.createElement('button');
+        fileBtn.type = 'button';
+        fileBtn.className = 'file-for';
+        fileBtn.textContent = 'Move to ' + target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        fileBtn.addEventListener('click', function () {
+          var before = snapshot();
+          moveNote(ref, { kind: 'days', n: target.getDate() }, note.id, target);
+          showToast('Moved to Day ' + target.getDate() + ', due ' + formatDue(target), before);
+          route();
+        });
+        doneBtn.after(fileBtn);
+      }
       li.querySelectorAll('[data-snooze]').forEach(function (btn) {
-        if (note.repeat) {
+        if (note.repeat || note.target) {
           btn.remove();
           return;
         }
@@ -492,6 +534,80 @@
     return section;
   }
 
+  // "Add for a date": pick a date and the note is filed in the right folder.
+  function renderScheduler() {
+    var section = document.createElement('section');
+    section.className = 'folder schedule';
+    section.innerHTML =
+      '<header class="folder-header"><h2 class="folder-title">Add for a date</h2></header>' +
+      '<form class="schedule-form">' +
+      '  <label class="visually-hidden" for="schedule-text">Note</label>' +
+      '  <textarea id="schedule-text" name="text" rows="2" placeholder="Add a note for another day\u2026"></textarea>' +
+      '  <div class="schedule-row">' +
+      '    <label for="schedule-date">Date</label>' +
+      '    <input type="date" id="schedule-date" name="date" required>' +
+      '    <button type="submit" class="primary">Add</button>' +
+      '  </div>' +
+      '  <p class="hint schedule-hint" aria-live="polite"></p>' +
+      '</form>';
+
+    var form = section.querySelector('form');
+    var textarea = section.querySelector('textarea');
+    var dateInput = section.querySelector('input[type=date]');
+    var hint = section.querySelector('.schedule-hint');
+    var t = today();
+    dateInput.min = dateKey(t);
+    dateInput.value = dateKey(addDays(t, 1));
+
+    function describe(d) {
+      var f = filingFor(d);
+      if (f.ref.kind === 'days') {
+        return sameDay(d, t)
+          ? 'Goes in today\u2019s folder.'
+          : 'Goes in Day ' + d.getDate() + ', due ' + formatDue(d) + '.';
+      }
+      return 'Goes in the ' + MONTHS[d.getMonth()] + ' folder, which comes up ' +
+        formatDue(f.after) + '. It will remind you it\u2019s for ' + formatDue(d) + '.';
+    }
+
+    function selectedDate() {
+      return /^\d{4}-\d{2}-\d{2}$/.test(dateInput.value) ? fromKey(dateInput.value) : null;
+    }
+
+    function updateHint() {
+      var d = selectedDate();
+      hint.textContent = d && d >= t ? describe(d) : 'Pick today or a later date.';
+    }
+    dateInput.addEventListener('input', updateHint);
+    dateInput.addEventListener('change', updateHint);
+    updateHint();
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = textarea.value.trim();
+      var d = selectedDate();
+      if (!text) { textarea.focus(); return; }
+      if (!d || d < t) { dateInput.focus(); return; }
+      var f = filingFor(d);
+      var before = snapshot();
+      addNote(f.ref, text, f.after, f.target);
+      showToast(sameDay(d, t) ? 'Added to today'
+        : f.ref.kind === 'days'
+        ? 'Added to Day ' + d.getDate() + ' for ' + formatDue(d)
+        : 'Added to ' + MONTHS[d.getMonth()] + ' for ' + formatDue(d), before);
+      route();
+    });
+
+    textarea.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    return section;
+  }
+
   function heading(text, sub) {
     var h = document.createElement('h2');
     h.className = 'date-heading';
@@ -551,6 +667,8 @@
       });
       frag.appendChild(renderFolder(f.ref, f.title, dueToday, 'today', 'Nothing due today.'));
     });
+
+    frag.appendChild(renderScheduler());
 
     return frag;
   }

@@ -12,6 +12,10 @@ progressive web app using only HTML, CSS and JavaScript. No dependencies and no 
 - **Due dates.** Each note is due the next time its folder comes up after it was filed. A note added
   to Day 3 on the 10th is due on the 3rd of next month; a note in the March folder is due on March 1.
   Folder views show each note's due date.
+- **Add for a date.** At the bottom of the Today view, type a note, pick a date and tap **Add**. Dates
+  before the same day next month go in that day's folder, due that day. Later dates go in that
+  month's folder, which comes up on the 1st; the note remembers its date and offers a one-tap
+  **Move to (date)** button that files it in the right day folder.
 - **Missed notes.** Notes whose due date passed without being dealt with appear in a **Missed** card at
   the top of the Today view until you handle them.
 - **Done and snooze.** Due notes have **Done**, **Tomorrow**, **+1 week** and **+1 month** buttons.
@@ -70,10 +74,11 @@ new version.
 ```json
 {
   "days":   { "1": [ { "id": "…", "text": "…", "created": 0, "updated": 0,
-                       "after": "2026-12-05", "repeat": false } ], "…": [], "31": [] },
+                       "after": "2026-12-05", "repeat": false, "target": null } ], "…": [], "31": [] },
   "months": { "1": [], "…": [], "12": [] }
 }
 ```
 
 A note is due on the first date on or after `after` that its folder comes up. Notes saved before
-due dates existed get `after` set to the day they were created.
+due dates existed get `after` set to the day they were created. `target` is the exact date of a note
+added for a date that was filed in a month folder.
