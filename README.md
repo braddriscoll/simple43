@@ -50,6 +50,7 @@ progressive web app using only HTML, CSS and JavaScript. No dependencies and no 
 | `sw.js` | Service worker that caches the app shell for offline use |
 | `manifest.webmanifest` | PWA manifest |
 | `icons/` | App icons |
+| `splash/` | Plain iPhone launch screens in the app's light and dark background colours |
 
 ## Running locally
 

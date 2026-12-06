@@ -1,7 +1,7 @@
 /* Simple 43 service worker: caches the app shell so it works offline.
  * Bump CACHE_VERSION whenever you change any file in APP_SHELL.
  */
-var CACHE_VERSION = 'simple43-v6';
+var CACHE_VERSION = 'simple43-v7';
 var APP_SHELL = [
   './',
   './index.html',
